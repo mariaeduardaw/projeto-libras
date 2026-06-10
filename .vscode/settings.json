@@ -1,0 +1,8 @@
+{
+  "liveServer.settings.port": 5500,
+  "liveServer.settings.donotShowInfoMsg": true,
+  "liveServer.settings.browser": "chrome",
+  "python.defaultInterpreterPath": "python",
+  "editor.formatOnSave": true,
+  "editor.tabSize": 2
+}

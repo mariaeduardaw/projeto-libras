@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LibrasAI — Tradutor de Sinais para Voz</title>
+
+  <!-- Estilos -->
+  <link rel="stylesheet" href="src/css/style.css" />
+
+  <!-- MediaPipe (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"          crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+
+  <!-- TensorFlow.js (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4/dist/tf.min.js"></script>
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       HEADER
+  ═══════════════════════════════════════════════════════════════ -->
+  <header class="header">
+    <div class="header__brand">
+      <span class="header__icon">🤟</span>
+      <span class="header__title">Libras AI</span>
+    </div>
+
+    <div class="header__status">
+      <span class="status-dot" id="js-status-dot"></span>
+      <span class="status-label" id="js-status-label">Câmera desligada</span>
+    </div>
+
+    <div class="header__model-badge" id="js-model-badge">
+      Simulador ativo
+    </div>
+  </header>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       LAYOUT PRINCIPAL
+  ═══════════════════════════════════════════════════════════════ -->
+  <main class="layout">
+
+    <!-- ── Coluna esquerda: câmera ─────────────────────────────── -->
+    <section class="panel panel--camera">
+
+      <div class="panel__header">
+        <h2 class="panel__title">Captura em Tempo Real</h2>
+        <div class="perf-strip" id="js-perf" hidden>
+          <span>FPS <b id="js-fps">--</b></span>
+          <span>Lat <b id="js-lat">--</b>ms</span>
+          <span>Mãos <b id="js-hands">0</b></span>
+        </div>
+      </div>
+
+      <!-- Vídeo + canvas sobrepostos -->
+      <div class="camera-wrap">
+        <video id="js-video" autoplay playsinline muted></video>
+        <canvas id="js-canvas"></canvas>
+
+        <!-- Overlay inicial -->
+        <div class="camera-overlay" id="js-cam-overlay">
+          <span class="camera-overlay__icon">📷</span>
+          <p class="camera-overlay__text">
+            Clique em <strong>Iniciar</strong> para ativar a câmera
+          </p>
+        </div>
+
+        <!-- Guia de posição da mão -->
+        <div class="hand-guide" id="js-hand-guide"></div>
+
+        <!-- Barra de confiança -->
+        <div class="conf-bar" id="js-conf-bar" hidden>
+          <div class="conf-bar__header">
+            <span>Confiança</span>
+            <span id="js-conf-pct">0%</span>
+          </div>
+          <div class="conf-bar__track">
+            <div class="conf-bar__fill" id="js-conf-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Indicador de pipeline -->
+      <div class="pipeline" id="js-pipeline">
+        <div class="pipeline__step" id="js-ps-1" data-label="Câmera"></div>
+        <div class="pipeline__step" id="js-ps-2" data-label="MediaPipe"></div>
+        <div class="pipeline__step" id="js-ps-3" data-label="LSTM"></div>
+        <div class="pipeline__step" id="js-ps-4" data-label="Texto"></div>
+        <div class="pipeline__step" id="js-ps-5" data-label="TTS"></div>
+      </div>
+    </section>
+
+    <!-- ── Coluna direita: controles + resultado ───────────────── -->
+    <aside class="sidebar">
+
+      <!-- Controles -->
+      <div class="card" id="section-controls">
+        <h3 class="card__title">Controles</h3>
+
+        <!-- <div class="notice notice--warn">
+          <strong>Aviso:</strong> sem modelo treinado, o sistema usa heurísticas simples.
+          Siga o guia em <code>python/</code> para treinar e atingir alta acurácia.
+        </div>       -->
+
+        <button class="btn btn--primary" id="js-btn-start">
+          ▶ Iniciar Câmera
+        </button>
+        <button class="btn btn--ghost" id="js-btn-stop" disabled>
+          ⏹ Parar
+        </button>
+
+        <!-- <div class="mode-tabs">
+          <button class="mode-tab mode-tab--active" data-mode="auto">Auto-detect</button>
+          <button class="mode-tab"                  data-mode="demo">Demo manual</button>
+        </div>   -->
+      </div>     
+
+      <!-- Vocabulário (3 sinais) -->
+      <div class="card" id="section-vocab">
+        <h3 class="card__title">Vocabulário (3 sinais)</h3>
+        <div class="vocab-grid">
+          <button class="vocab-chip" data-sign="Olá">
+            <span class="vocab-chip__emoji">👋</span>
+            <span class="vocab-chip__label">Olá</span>
+          </button>
+          <button class="vocab-chip" data-sign="Sim">
+            <span class="vocab-chip__emoji">👍</span>
+            <span class="vocab-chip__label">Sim</span>
+          </button>
+          <button class="vocab-chip" data-sign="Não">
+            <span class="vocab-chip__emoji">✋</span>
+            <span class="vocab-chip__label">Não</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Resultado -->
+      <div class="card" id="section-result">
+        <h3 class="card__title">Sinal Reconhecido</h3>
+        <div class="result-box" id="js-result-box">
+          <p class="result-box__empty" id="js-result-empty">Aguardando sinal...</p>
+          <p class="result-box__word"  id="js-result-word" hidden></p>
+          <p class="result-box__conf"  id="js-result-conf" hidden></p>
+          <div class="speaking-wave"   id="js-speaking" hidden>
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TTS -->
+      <div class="card" id="section-tts">
+        <h3 class="card__title">🔊 Síntese de Voz</h3>
+
+        <label class="field">
+          <span class="field__label">Velocidade <span id="js-rate-val">1.0</span>×</span>
+          <input class="field__range" type="range" id="js-rate"
+                 min="0.5" max="2" step="0.1" value="1.0" />
+        </label>
+
+        <label class="field">
+          <span class="field__label">Volume <span id="js-vol-val">1.0</span></span>
+          <input class="field__range" type="range" id="js-vol"
+                 min="0" max="1" step="0.1" value="1.0" />
+        </label>
+
+        <label class="field field--checkbox">
+          <input type="checkbox" id="js-auto-speak" checked />
+          <span>Falar automaticamente ao reconhecer</span>
+        </label>
+      </div>
+
+      <!-- Construtor de frases -->
+      <div class="card" id="section-phrase">
+        <h3 class="card__title">Construtor de Frases</h3>
+        <div class="phrase-box" id="js-phrase-box">
+          <span class="phrase-box__empty">Sinais reconhecidos aparecem aqui...</span>
+        </div>
+        <div class="phrase-actions">
+          <button class="btn btn--teal"  id="js-btn-speak-phrase">🔊 Falar</button>
+          <button class="btn btn--ghost" id="js-btn-clear-phrase">✕ Limpar</button>
+        </div>
+      </div>
+
+      <!-- Histórico -->
+      <div class="card card--history" id="section-history">
+        <h3 class="card__title">Histórico</h3>
+        <ul class="history-list" id="js-history-list">
+          <li class="history-list__empty">Nenhum sinal reconhecido ainda.</li>
+        </ul>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- Scripts (ordem importa) -->
+  <script src="src/js/tts.js"></script>
+  <script src="src/js/classifier.js"></script>
+  <script src="src/js/camera.js"></script>
+  <script src="src/js/ui.js"></script>
+  <script src="src/js/app.js"></script>
+
+</body>
+</html>
